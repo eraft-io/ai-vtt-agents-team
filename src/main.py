@@ -34,6 +34,7 @@ async def parse_user_prompt(
     prompt: str,
     api_key: str,
     model_name: str = "qwen3.6-plus",
+    base_url: str = "https://dashscope.aliyuncs.com/compatible-mode/v1",
 ) -> dict:
     """使用 LLM 解析用户提示词，提取视频路径和目标语言。
 
@@ -41,6 +42,7 @@ async def parse_user_prompt(
         prompt: 用户输入的提示词。
         api_key: DashScope API Key。
         model_name: 模型名称。
+        base_url: OpenAI 兼容模式 base_url。
 
     Returns:
         包含 video_path 和 target_language 的字典。
@@ -49,7 +51,7 @@ async def parse_user_prompt(
         model_name=model_name,
         api_key=api_key,
         stream=False,
-        client_kwargs={"base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1"},
+        client_kwargs={"base_url": base_url},
     )
 
     parse_prompt = (
@@ -149,8 +151,8 @@ def load_config(config_path: str | None = None) -> dict:
     return config
 
 
-def _load_pipeline_config() -> tuple[str, str, str, float, float]:
-    """加载配置并返回 (api_key, model_name, whisper_model_size, scene_threshold, min_interval_sec)。"""
+def _load_pipeline_config() -> tuple[str, str, str, str, float, float]:
+    """加载配置并返回 (api_key, model_name, base_url, whisper_model_size, scene_threshold, min_interval_sec)。"""
     api_key = os.environ.get("DASHSCOPE_API_KEY", "")
     if not api_key:
         logger.error(
@@ -164,8 +166,10 @@ def _load_pipeline_config() -> tuple[str, str, str, float, float]:
     agent_configs = config.get("agent_configs", {})
 
     model_name = "qwen3.6-plus"
+    base_url = "https://dashscope.aliyuncs.com/compatible-mode/v1"
     if model_configs:
         model_name = model_configs[0].get("model_name", "qwen3.6-plus")
+        base_url = model_configs[0].get("base_url", base_url)
 
     whisper_model_size = agent_configs.get(
         "transcriber", {},
@@ -179,7 +183,7 @@ def _load_pipeline_config() -> tuple[str, str, str, float, float]:
         "keyframe_extractor", {},
     ).get("min_interval_sec", 5)
 
-    return api_key, model_name, whisper_model_size, scene_threshold, min_interval_sec
+    return api_key, model_name, base_url, whisper_model_size, scene_threshold, min_interval_sec
 
 
 async def main_async(
@@ -190,7 +194,7 @@ async def main_async(
     max_concurrency: int = 3,
 ) -> None:
     """异步主函数，支持单视频和多视频并发处理。"""
-    api_key, model_name, whisper_model_size, scene_threshold, min_interval_sec = (
+    api_key, model_name, base_url, whisper_model_size, scene_threshold, min_interval_sec = (
         _load_pipeline_config()
     )
 
@@ -212,6 +216,7 @@ async def main_async(
             whisper_model_size=whisper_model_size,
             scene_threshold=scene_threshold,
             min_interval_sec=min_interval_sec,
+            base_url=base_url,
         )
 
         print("\n" + "=" * 60)
@@ -232,7 +237,7 @@ async def main_async(
     # 如果用户给了提示词，先解析
     if prompt and (not video_path):
         logger.info("正在解析用户提示词: %s", prompt)
-        parsed = await parse_user_prompt(prompt, api_key, model_name)
+        parsed = await parse_user_prompt(prompt, api_key, model_name, base_url)
         video_path = parsed["video_path"]
         if not target_language:
             target_language = parsed["target_language"]
@@ -252,6 +257,7 @@ async def main_async(
         whisper_model_size=whisper_model_size,
         scene_threshold=scene_threshold,
         min_interval_sec=min_interval_sec,
+        base_url=base_url,
     )
 
     try:

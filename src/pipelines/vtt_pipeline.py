@@ -110,6 +110,7 @@ class VTTPipeline:
         output_dir: str = "output",
         max_duration_sec: float = 30 * 60,
         segment_duration_sec: float = 10 * 60,
+        base_url: str = "https://dashscope.aliyuncs.com/compatible-mode/v1",
     ) -> None:
         """初始化 Pipeline。
 
@@ -122,9 +123,11 @@ class VTTPipeline:
             output_dir: 输出目录。
             max_duration_sec: 视频超过此时长（秒）则分段，默认 30 分钟。
             segment_duration_sec: 每段时长（秒），默认 20 分钟。
+            base_url: OpenAI 兼容模式 base_url。
         """
         self.api_key = api_key or os.environ.get("DASHSCOPE_API_KEY", "")
         self.model_name = model_name
+        self.base_url = base_url
         self.output_dir = output_dir
         self.whisper_model_size = whisper_model_size
         self.scene_threshold = scene_threshold
@@ -136,14 +139,17 @@ class VTTPipeline:
         self.summarizer = create_summarizer_agent(
             model_name=model_name,
             api_key=self.api_key,
+            base_url=base_url,
         )
         self.translator = create_translator_agent(
             model_name=model_name,
             api_key=self.api_key,
+            base_url=base_url,
         )
         self.proofreader = create_proofreader_agent(
             model_name=model_name,
             api_key=self.api_key,
+            base_url=base_url,
         )
 
         logger.info("VTTPipeline 初始化完成")
@@ -531,7 +537,7 @@ class VTTPipeline:
             model_name=self.model_name,
             api_key=self.api_key,
             stream=False,
-            client_kwargs={"base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1"},
+            client_kwargs={"base_url": self.base_url},
         )
         messages = [
             {
@@ -689,6 +695,7 @@ class VTTPipeline:
         video_dir: str = "",
         state_db: StateDB | None = None,
         batch_id: str | None = None,
+        base_url: str = "https://dashscope.aliyuncs.com/compatible-mode/v1",
     ) -> list[dict]:
         """并发处理多个视频文件，通过 SQLite 追踪每个视频的处理状态。
 
@@ -792,6 +799,7 @@ class VTTPipeline:
                         output_dir=output_dir,
                         max_duration_sec=max_duration_sec,
                         segment_duration_sec=segment_duration_sec,
+                        base_url=base_url,
                     )
                     article, output_path = await pipeline.run(
                         video_path=vpath,

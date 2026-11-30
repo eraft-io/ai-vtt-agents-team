@@ -251,8 +251,10 @@ async def ws_pipeline(ws: WebSocket):
         agent_configs = config.get("agent_configs", {})
 
         model_name = "qwen3.6-plus"
+        base_url = "https://dashscope.aliyuncs.com/compatible-mode/v1"
         if model_configs:
             model_name = model_configs[0].get("model_name", "qwen3.6-plus")
+            base_url = model_configs[0].get("base_url", base_url)
 
         api_key = os.environ.get("DASHSCOPE_API_KEY", "")
         # Config file api_key takes priority over env var (unless it's a placeholder)
@@ -314,6 +316,7 @@ async def ws_pipeline(ws: WebSocket):
                     video_dir=video_dir,
                     state_db=state_db,
                     batch_id=resume_batch_id or None,
+                    base_url=base_url,
                 )
 
                 await ws.send_text(json.dumps({
@@ -335,7 +338,7 @@ async def ws_pipeline(ws: WebSocket):
             # ----------------------------------------------------------
             # Parse prompt if no explicit video_path
             if not video_path and prompt:
-                parsed = await parse_user_prompt(prompt, api_key, model_name)
+                parsed = await parse_user_prompt(prompt, api_key, model_name, base_url)
                 video_path = parsed.get("video_path", "")
                 if not target_language:
                     target_language = parsed.get("target_language", "中文")
@@ -366,6 +369,7 @@ async def ws_pipeline(ws: WebSocket):
                 whisper_model_size=whisper_model_size,
                 scene_threshold=scene_threshold,
                 min_interval_sec=min_interval_sec,
+                base_url=base_url,
             )
 
             article, output_path = await pipeline.run(

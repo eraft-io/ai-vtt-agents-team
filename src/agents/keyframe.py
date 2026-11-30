@@ -13,7 +13,7 @@ from agentscope.tool import Toolkit
 
 from src.tools.video_tool import extract_keyframes
 
-DASHSCOPE_BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+DEFAULT_BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
 
 KEYFRAME_SYS_PROMPT = (
     "你是一个视频关键帧提取专家。你的任务是接收视频文件路径，调用 extract_keyframes 工具"
@@ -31,6 +31,7 @@ def create_keyframe_agent(
     api_key: str | None = None,
     scene_threshold: float = 0.3,
     min_interval_sec: float = 5.0,
+    base_url: str = DEFAULT_BASE_URL,
 ) -> ReActAgent:
     """创建关键帧提取 Agent。
 
@@ -39,6 +40,7 @@ def create_keyframe_agent(
         api_key: DashScope API Key，默认从环境变量读取。
         scene_threshold: 场景切换检测阈值。
         min_interval_sec: 相邻关键帧最小间隔。
+        base_url: OpenAI 兼容模式 base_url。
 
     Returns:
         配置好的 ReActAgent 实例。
@@ -55,7 +57,7 @@ def create_keyframe_agent(
         model=OpenAIChatModel(
             model_name=model_name,
             api_key=api_key,
-            client_kwargs={"base_url": DASHSCOPE_BASE_URL},
+            client_kwargs={"base_url": base_url},
         ),
         memory=InMemoryMemory(),
         formatter=OpenAIChatFormatter(),
