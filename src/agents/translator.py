@@ -52,6 +52,7 @@ def create_translator_agent(
         model=OpenAIChatModel(
             model_name=model_name,
             api_key=api_key,
+            stream=False,
             client_kwargs={"base_url": base_url},
         ),
         memory=InMemoryMemory(),
