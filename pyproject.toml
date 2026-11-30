@@ -19,7 +19,7 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 dependencies = [
-    "agentscope>=1.0.0",
+    "agentscope>=1.0.0,<2.0.0",
     "dashscope>=1.20.0",
     "openai-whisper>=20231117",
     "opencv-python>=4.8.0",
