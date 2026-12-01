@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>任务管理 - AI VTT Agents Team</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <style>
+    /* 任务管理页面专属样式 */
+    .tasks-page {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 20px 24px;
+    }
+
+    .tasks-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 20px;
+    }
+
+    .tasks-header h1 {
+      font-size: 22px;
+      font-weight: 700;
+      color: #333;
+    }
+
+    .tasks-header .nav-link {
+      font-size: 13px;
+      color: var(--accent);
+      text-decoration: none;
+    }
+
+    .tasks-header .nav-link:hover {
+      text-decoration: underline;
+    }
+
+    .tasks-filters {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      margin-bottom: 16px;
+    }
+
+    .tasks-filters select,
+    .tasks-filters input {
+      padding: 6px 10px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      font-size: 13px;
+      outline: none;
+      background: #fff;
+    }
+
+    .tasks-filters select:focus,
+    .tasks-filters input:focus {
+      border-color: var(--accent);
+    }
+
+    .tasks-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      background: #fff;
+      border-radius: var(--radius);
+      overflow: hidden;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+    }
+
+    .tasks-table th {
+      text-align: left;
+      padding: 10px 14px;
+      background: #f8f9fa;
+      border-bottom: 2px solid var(--border);
+      color: var(--muted);
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      white-space: nowrap;
+    }
+
+    .tasks-table td {
+      padding: 10px 14px;
+      border-bottom: 1px solid #f0f0f0;
+      max-width: 250px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .tasks-table tr:hover {
+      background: #fafbfc;
+    }
+
+    .task-empty {
+      padding: 40px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 15px;
+    }
+
+    .task-error-text {
+      color: var(--danger);
+      font-size: 12px;
+    }
+
+    .task-time {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .task-progress-badge {
+      display: inline-block;
+      font-size: 11px;
+      color: var(--muted);
+      margin-left: 6px;
+    }
+
+    /* 详情面板 */
+    .task-detail-overlay {
+      display: none;
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(0,0,0,0.4);
+      z-index: 100;
+    }
+
+    .task-detail-overlay.active {
+      display: block;
+    }
+
+    .task-detail-panel {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 600px;
+      max-width: 90vw;
+      max-height: 80vh;
+      overflow-y: auto;
+      background: #fff;
+      border-radius: 12px;
+      padding: 24px 28px;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.15);
+      z-index: 101;
+      display: none;
+    }
+
+    .task-detail-panel.active {
+      display: block;
+    }
+
+    .task-detail-panel h2 {
+      font-size: 18px;
+      margin-bottom: 16px;
+      color: #333;
+    }
+
+    .task-detail-close {
+      position: absolute;
+      top: 16px;
+      right: 20px;
+      font-size: 22px;
+      color: var(--muted);
+      cursor: pointer;
+      background: none;
+      border: none;
+    }
+
+    .task-detail-row {
+      display: flex;
+      padding: 8px 0;
+      border-bottom: 1px solid #f5f5f5;
+    }
+
+    .task-detail-label {
+      width: 120px;
+      font-size: 13px;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+
+    .task-detail-value {
+      font-size: 13px;
+      color: #333;
+      flex: 1;
+      word-break: break-all;
+    }
+
+    .task-detail-actions {
+      margin-top: 20px;
+      display: flex;
+      gap: 10px;
+    }
+  </style>
+</head>
+<body>
+  <div class="tasks-page">
+    <div class="tasks-header">
+      <h1>任务管理</h1>
+      <div>
+        <a href="/" class="nav-link">返回主页</a>
+      </div>
+    </div>
+
+    <!-- 过滤栏 -->
+    <div class="tasks-filters">
+      <select id="filter-status">
+        <option value="">全部状态</option>
+        <option value="pending">等待中</option>
+        <option value="processing">运行中</option>
+        <option value="completed">已完成</option>
+        <option value="failed">失败</option>
+      </select>
+      <input type="text" id="filter-search" placeholder="搜索视频名称..." style="width: 240px;">
+      <button id="btn-refresh-tasks" class="btn btn-sm">刷新</button>
+      <label style="font-size: 12px; color: var(--muted); margin-left: auto;">
+        <input type="checkbox" id="auto-refresh" checked> 自动刷新 (5s)
+      </label>
+    </div>
+
+    <!-- 任务列表 -->
+    <div id="tasks-container">
+      <div class="task-empty">加载中...</div>
+    </div>
+  </div>
+
+  <!-- 详情遮罩 -->
+  <div id="detail-overlay" class="task-detail-overlay"></div>
+  <div id="detail-panel" class="task-detail-panel">
+    <button class="task-detail-close" onclick="closeDetail()">&times;</button>
+    <div id="detail-content"></div>
+  </div>
+
+  <script src="/static/tasks.js"></script>
+</body>
+</html>

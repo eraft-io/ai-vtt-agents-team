@@ -13,6 +13,7 @@
     <aside class="config-panel">
       <h1 class="logo">AI VTT</h1>
       <p class="subtitle">多 Agent 视频转录翻译系统</p>
+      <a href="/tasks" class="nav-task-link">任务管理</a>
 
       <div class="config-scroll">
         <!-- Model Config -->
@@ -79,9 +80,36 @@
       </div>
 
       <!-- Single mode input -->
-      <div id="input-single" class="chat-input-bar">
-        <input type="text" id="input-prompt" class="input-prompt" placeholder="帮我把桌面上的 demo.mp4 翻译成中文文章">
-        <button id="btn-start" class="btn btn-accent">发送</button>
+      <div id="input-single" class="chat-input-bar" style="flex-direction: column; align-items: stretch; gap: 10px;">
+        <!-- Upload zone -->
+        <div id="upload-zone" class="upload-zone">
+          <div class="upload-inner">
+            <div class="upload-icon">📁</div>
+            <div class="upload-text">
+              <span class="upload-main-text">点击或拖拽视频文件到此处上传</span>
+              <span class="upload-hint">支持 mp4, avi, mkv, mov, webm 等格式</span>
+            </div>
+          </div>
+          <input type="file" id="file-input" accept=".mp4,.avi,.mkv,.mov,.wmv,.flv,.webm,.m4v,.ts" style="display:none;">
+        </div>
+        <!-- Upload progress -->
+        <div id="upload-progress" class="upload-progress" style="display:none;">
+          <div class="upload-progress-bar">
+            <div id="upload-progress-fill" class="upload-progress-fill" style="width:0%"></div>
+          </div>
+          <span id="upload-progress-text" class="upload-progress-text">上传中... 0%</span>
+        </div>
+        <!-- Uploaded file info -->
+        <div id="uploaded-file" class="uploaded-file" style="display:none;">
+          <span id="uploaded-file-name" class="uploaded-file-name"></span>
+          <button id="btn-clear-upload" class="btn btn-sm">移除</button>
+        </div>
+        <!-- Prompt + language + send -->
+        <div style="display: flex; gap: 10px; align-items: center;">
+          <input type="text" id="input-prompt" class="input-prompt" placeholder="或输入自然语言指令，如：帮我把桌面上的 demo.mp4 翻译成中文文章">
+          <input type="text" id="target-language" class="lang-input" value="中文" placeholder="目标语言">
+          <button id="btn-start" class="btn btn-accent">发送</button>
+        </div>
       </div>
 
       <!-- Batch mode input -->

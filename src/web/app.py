@@ -13,8 +13,8 @@ import sys
 from pathlib import Path
 
 import uvicorn
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Query
-from fastapi.responses import HTMLResponse, FileResponse
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Query, UploadFile, File
+from fastapi.responses import HTMLResponse, FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.requests import Request
@@ -99,6 +99,12 @@ async def index(request: Request):
     return templates.TemplateResponse(request=request, name="index.html")
 
 
+@app.get("/tasks", response_class=HTMLResponse)
+async def tasks_page(request: Request):
+    """Render the task management page."""
+    return templates.TemplateResponse(request=request, name="tasks.html")
+
+
 @app.get("/api/config")
 async def get_config():
     """Return current agent_config.json contents."""
@@ -162,8 +168,78 @@ async def serve_file(path: str = Query(...)):
 
 
 # ---------------------------------------------------------------------------
+# Video upload
+# ---------------------------------------------------------------------------
+UPLOAD_DIR = Path.cwd() / "uploads"
+UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+
+# 与 pipeline 中 VIDEO_EXTENSIONS 保持一致
+_ALLOWED_VIDEO_EXTS = {".mp4", ".avi", ".mkv", ".mov", ".wmv", ".flv", ".webm", ".m4v", ".ts"}
+
+@app.post("/api/upload")
+async def upload_video(file: UploadFile = File(...)):
+    """上传视频文件，返回保存后的绝对路径。"""
+    # 校验文件扩展名
+    original_name = file.filename or ""
+    suffix = Path(original_name).suffix.lower()
+    if suffix not in _ALLOWED_VIDEO_EXTS:
+        return JSONResponse(
+            status_code=400,
+            content={"error": f"不支持的视频格式: {suffix}，请上传 {', '.join(_ALLOWED_VIDEO_EXTS)} 格式"},
+        )
+
+    # 保存文件
+    save_path = UPLOAD_DIR / original_name
+
+    # 文件名冲突时加序号
+    if save_path.exists():
+        stem = Path(original_name).stem
+        idx = 1
+        while (UPLOAD_DIR / f"{stem}_{idx}{suffix}").exists():
+            idx += 1
+        save_path = UPLOAD_DIR / f"{stem}_{idx}{suffix}"
+
+    # 流式写入
+    with open(save_path, "wb") as f:
+        while True:
+            chunk = await file.read(1024 * 1024)  # 1MB chunks
+            if not chunk:
+                break
+            f.write(chunk)
+
+    logger.info("视频上传完成: %s -> %s", file.filename, save_path)
+
+    return {
+        "filename": save_path.name,
+        "path": str(save_path.resolve()),
+        "size": save_path.stat().st_size,
+    }
+
+
+# ---------------------------------------------------------------------------
 # Batch status API (SQLite-backed)
 # ---------------------------------------------------------------------------
+
+@app.get("/api/tasks")
+async def list_all_tasks(limit: int = 50):
+    """列出所有视频任务（含单视频和批量），按创建时间倒序。"""
+    tasks = state_db.list_all_tasks(limit=limit)
+    # 为每个任务附加批次信息
+    for t in tasks:
+        batch = state_db.get_batch(t["batch_id"])
+        t["batch_info"] = batch
+    return tasks
+
+
+@app.get("/api/tasks/{task_id}")
+async def get_task_detail(task_id: str):
+    """获取单个任务详情。"""
+    task = state_db.get_task(task_id)
+    if not task:
+        return {"error": "Task not found"}
+    batch = state_db.get_batch(task["batch_id"])
+    return {"task": task, "batch": batch}
+
 
 @app.get("/api/batches")
 async def list_batches(limit: int = 20):
@@ -363,6 +439,12 @@ async def ws_pipeline(ws: WebSocket):
             if not target_language:
                 target_language = "中文"
 
+            # 为单视频创建数据库任务记录
+            _batch_id, task_id = state_db.create_single_task(
+                video_path=video_path,
+                target_language=target_language,
+            )
+
             pipeline = VTTPipeline(
                 model_name=model_name,
                 api_key=api_key,
@@ -375,6 +457,8 @@ async def ws_pipeline(ws: WebSocket):
             article, output_path = await pipeline.run(
                 video_path=video_path,
                 target_language=target_language,
+                state_db=state_db,
+                task_id=task_id,
             )
 
             # Send final result
@@ -382,6 +466,7 @@ async def ws_pipeline(ws: WebSocket):
                 "type": "result",
                 "article": article,
                 "output_path": output_path,
+                "task_id": task_id,
             }))
 
         finally:
@@ -391,6 +476,13 @@ async def ws_pipeline(ws: WebSocket):
         logger.info("WebSocket client disconnected")
     except Exception as e:
         logger.exception("Pipeline error")
+        # 标记单视频任务为失败（如果存在 task_id）
+        try:
+            _task_id = locals().get("task_id")
+            if _task_id:
+                state_db.update_task_status(_task_id, "failed", error=str(e))
+        except Exception:
+            pass
         try:
             await ws.send_text(json.dumps({
                 "type": "error",

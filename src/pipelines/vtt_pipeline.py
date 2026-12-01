@@ -158,6 +158,8 @@ class VTTPipeline:
         self,
         video_path: str,
         target_language: str = "中文",
+        state_db: StateDB | None = None,
+        task_id: str | None = None,
     ) -> tuple[str, str]:
         """执行完整的视频转录翻译流程。
 
@@ -166,6 +168,8 @@ class VTTPipeline:
         Args:
             video_path: 视频文件路径。
             target_language: 目标翻译语言。
+            state_db: 可选的 StateDB 实例，传入时会将进度写入数据库。
+            task_id: 可选的任务 ID，配合 state_db 使用。
 
         Returns:
             (最终校对后的 Markdown 文章内容, 输出文件路径)。
@@ -226,6 +230,11 @@ class VTTPipeline:
         # ============================================================
         state = _load_state(project_dir)
         total = len(segments)
+
+        # 标记数据库任务为处理中
+        if state_db and task_id:
+            state_db.update_task_status(task_id, "processing")
+            state_db.update_task_progress(task_id, 0, total)
 
         if state and state.get("video_path") == video_path:
             seg_statuses = state.get("segments", {})
@@ -323,6 +332,10 @@ class VTTPipeline:
                 state["segments"] = seg_statuses
                 _save_state(project_dir, state)
 
+                # 更新数据库进度
+                if state_db and task_id:
+                    state_db.update_task_progress(task_id, seg_idx + 1, total)
+
                 # ---- 实时写入：将已完成的内容立即写入目标文件 ----
                 self._flush_to_file(
                     all_segment_articles, output_path, keyframes_dir,
@@ -344,6 +357,12 @@ class VTTPipeline:
                 seg_statuses[seg_key] = "failed"
                 state["segments"] = seg_statuses
                 _save_state(project_dir, state)
+                # 标记数据库任务为失败
+                if state_db and task_id:
+                    state_db.update_task_status(
+                        task_id, "failed",
+                        error=f"片段 {seg_idx + 1}/{total} 处理失败",
+                    )
                 logger.error(
                     "片段 %d/%d 处理失败，状态已保存。可重新运行以从此片段继续。",
                     seg_idx + 1, total,
@@ -370,6 +389,12 @@ class VTTPipeline:
         state["status"] = "completed"
         state["output_path"] = export_path
         _save_state(project_dir, state)
+
+        # 标记数据库任务为完成
+        if state_db and task_id:
+            state_db.update_task_status(
+                task_id, "completed", output_path=export_path,
+            )
 
         logger.info("=" * 60)
         logger.info("处理完成! 共 %d 个片段，文章已保存至: %s", total, export_path)

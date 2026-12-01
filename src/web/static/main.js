@@ -49,10 +49,22 @@ const btnBatchStart   = $("#btn-batch-start");
 const batchHistoryList = $("#batch-history-list");
 const btnRefreshBatches = $("#btn-refresh-batches");
 
+// Upload refs
+const uploadZone     = $("#upload-zone");
+const fileInput      = $("#file-input");
+const uploadProgress = $("#upload-progress");
+const uploadProgFill = $("#upload-progress-fill");
+const uploadProgText = $("#upload-progress-text");
+const uploadedFile   = $("#uploaded-file");
+const uploadedFileName = $("#uploaded-file-name");
+const btnClearUpload = $("#btn-clear-upload");
+const targetLanguageInput = $("#target-language");
+
 let ws = null;
 let rawArticle = "";
 let resultOutputPath = "";
 let currentMode = "single";  // "single" | "batch"
+let uploadedVideoPath = "";  // 上传后的视频路径
 
 // ===================== Config =====================
 
@@ -158,13 +170,15 @@ function clearMessages() {
 
 function startPipeline() {
   const prompt = inputPrompt.value.trim();
-  if (!prompt) {
-    addMessage("请输入指令", "error");
+  const language = (targetLanguageInput && targetLanguageInput.value.trim()) || "中文";
+
+  // 需要有上传视频或输入指令
+  if (!uploadedVideoPath && !prompt) {
+    addMessage("请上传视频文件或输入指令", "error");
     return;
   }
 
   clearMessages();
-  addMessage(prompt, "info");
   btnStart.disabled = true;
   btnStart.textContent = "处理中...";
 
@@ -172,8 +186,21 @@ function startPipeline() {
   ws = new WebSocket(`${protocol}//${location.host}/ws/pipeline`);
 
   ws.onopen = () => {
-    addMessage("已连接服务器，正在解析指令...", "stage");
-    ws.send(JSON.stringify({ prompt }));
+    if (uploadedVideoPath) {
+      const fname = uploadedVideoPath.split("/").pop() || uploadedVideoPath;
+      addMessage(`开始处理上传的视频: ${fname} (目标语言: ${language})`, "stage");
+      ws.send(JSON.stringify({
+        video_path: uploadedVideoPath,
+        target_language: language,
+      }));
+    } else {
+      addMessage(prompt, "info");
+      addMessage("已连接服务器，正在解析指令...", "stage");
+      ws.send(JSON.stringify({
+        prompt,
+        target_language: language,
+      }));
+    }
   };
 
   ws.onmessage = (event) => {
@@ -631,6 +658,111 @@ async function resumeBatch(batchId) {
 }
 
 if (btnRefreshBatches) btnRefreshBatches.addEventListener("click", loadBatchHistory);
+
+// ===================== Video Upload =====================
+
+function handleFileSelect(file) {
+  if (!file) return;
+
+  // 校验扩展名
+  const allowedExts = [".mp4", ".avi", ".mkv", ".mov", ".wmv", ".flv", ".webm", ".m4v", ".ts"];
+  const name = file.name.toLowerCase();
+  const valid = allowedExts.some(ext => name.endsWith(ext));
+  if (!valid) {
+    addMessage(`不支持的视频格式: ${file.name}`, "error");
+    return;
+  }
+
+  // 显示进度
+  uploadProgress.style.display = "flex";
+  uploadProgFill.style.width = "0%";
+  uploadProgText.textContent = `上传中... 0%`;
+  uploadedFile.style.display = "none";
+
+  // 使用 XMLHttpRequest 上传以支持进度
+  const xhr = new XMLHttpRequest();
+  const formData = new FormData();
+  formData.append("file", file);
+
+  xhr.upload.addEventListener("progress", (e) => {
+    if (e.lengthComputable) {
+      const pct = Math.round((e.loaded / e.total) * 100);
+      uploadProgFill.style.width = `${pct}%`;
+      uploadProgText.textContent = `上传中... ${pct}%`;
+    }
+  });
+
+  xhr.addEventListener("load", () => {
+    uploadProgress.style.display = "none";
+    try {
+      const resp = JSON.parse(xhr.responseText);
+      if (resp.error) {
+        addMessage(`上传失败: ${resp.error}`, "error");
+        return;
+      }
+      // 保存路径并显示文件信息
+      uploadedVideoPath = resp.path;
+      uploadedFileName.textContent = `已上传: ${resp.filename}`;
+      uploadedFile.style.display = "flex";
+      addMessage(`视频上传完成: ${resp.filename}`, "info");
+
+      // 自动开始处理
+      startPipeline();
+    } catch (e) {
+      addMessage(`解析上传响应失败: ${e.message}`, "error");
+    }
+  });
+
+  xhr.addEventListener("error", () => {
+    uploadProgress.style.display = "none";
+    addMessage("上传失败: 网络错误", "error");
+  });
+
+  xhr.open("POST", "/api/upload");
+  xhr.send(formData);
+}
+
+// 点击上传区域触发文件选择
+if (uploadZone) {
+  uploadZone.addEventListener("click", () => {
+    if (fileInput) fileInput.click();
+  });
+
+  // 文件选择变化
+  if (fileInput) {
+    fileInput.addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (file) handleFileSelect(file);
+      fileInput.value = ""; // 允许重复选择同一文件
+    });
+  }
+
+  // 拖拽支持
+  uploadZone.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    uploadZone.classList.add("dragover");
+  });
+
+  uploadZone.addEventListener("dragleave", () => {
+    uploadZone.classList.remove("dragover");
+  });
+
+  uploadZone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    uploadZone.classList.remove("dragover");
+    const file = e.dataTransfer.files[0];
+    if (file) handleFileSelect(file);
+  });
+}
+
+// 移除已上传的文件
+if (btnClearUpload) {
+  btnClearUpload.addEventListener("click", () => {
+    uploadedVideoPath = "";
+    uploadedFile.style.display = "none";
+    uploadedFileName.textContent = "";
+  });
+}
 
 // ===================== Init =====================
 loadConfig();

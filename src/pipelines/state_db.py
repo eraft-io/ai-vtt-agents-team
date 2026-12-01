@@ -203,6 +203,75 @@ class StateDB:
         ).fetchall()
         return [r["video_path"] for r in rows]
 
+    # ------------------------------------------------------------------
+    # 单视频任务（复用 batch 机制，batch_id 标记为 single-xxx）
+    # ------------------------------------------------------------------
+    def create_single_task(
+        self,
+        video_path: str,
+        target_language: str = "中文",
+    ) -> tuple[str, str]:
+        """为单视频创建一条任务记录，返回 (batch_id, task_id)。
+
+        内部仍用 batch_jobs + video_tasks 表，batch_id 以 "s_" 前缀标识单视频模式。
+        """
+        batch_id = "s_" + uuid.uuid4().hex[:10]
+        task_id = uuid.uuid4().hex[:12]
+        now = _now()
+        video_name = Path(video_path).stem
+        conn = self._get_conn()
+        conn.execute(
+            "INSERT INTO batch_jobs (batch_id, video_dir, target_language, "
+            "concurrency, total, status, created_at, updated_at) "
+            "VALUES (?, '', ?, 1, 1, 'running', ?, ?)",
+            (batch_id, target_language, now, now),
+        )
+        conn.execute(
+            "INSERT INTO video_tasks (task_id, batch_id, video_path, "
+            "video_name, status, created_at) VALUES (?, ?, ?, ?, 'pending', ?)",
+            (task_id, batch_id, video_path, video_name, now),
+        )
+        conn.commit()
+        return batch_id, task_id
+
+    def update_task_progress(
+        self,
+        task_id: str,
+        current_segment: int,
+        total_segments: int,
+    ) -> None:
+        """更新任务的片段处理进度。"""
+        conn = self._get_conn()
+        now = _now()
+        conn.execute(
+            "UPDATE video_tasks SET status = 'processing', "
+            "started_at = COALESCE(started_at, ?) "
+            "WHERE task_id = ?",
+            (now, task_id),
+        )
+        conn.commit()
+
+    def get_task(self, task_id: str) -> dict | None:
+        """通过 task_id 查询单个任务。"""
+        conn = self._get_conn()
+        row = conn.execute(
+            "SELECT * FROM video_tasks WHERE task_id = ?",
+            (task_id,),
+        ).fetchone()
+        return dict(row) if row else None
+
+    def list_all_tasks(self, limit: int = 50) -> list[dict]:
+        """列出所有视频任务（跨批次），按创建时间倒序。"""
+        conn = self._get_conn()
+        rows = conn.execute(
+            "SELECT t.*, b.target_language, b.video_dir "
+            "FROM video_tasks t "
+            "LEFT JOIN batch_jobs b ON t.batch_id = b.batch_id "
+            "ORDER BY t.created_at DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
     def find_resumable_batch(self, video_dir: str) -> dict | None:
         """查找指定目录下最近一个可恢复的批次（有未完成任务的 running/partial 批次）。"""
         conn = self._get_conn()
